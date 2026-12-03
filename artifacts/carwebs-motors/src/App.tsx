@@ -7,7 +7,6 @@ import {
   type TouchEvent as ReactTouchEvent,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from 'react';
 import {
@@ -61,6 +60,8 @@ const PHONE_DISPLAY = '+44 7491 919899';
 const PHONE_TEL = '+447491919899';
 const EMAIL = 'info@carwebs.co.uk';
 const ADMIN_TOKEN_KEY = 'carwebs-admin-token';
+/** How many images each car card auto-cycles through, then holds on the last. */
+const CARD_SLIDESHOW_MAX_IMAGES = 3;
 
 const HERO_SLIDE_FILES = [
   'ChatGPT Image Sep 26, 2026, 04_34_35 AM.png',
@@ -198,50 +199,44 @@ function VehicleCard({
   saved,
   onToggleSaved,
   compact = false,
-  onGalleryCycleComplete,
 }: {
   vehicle: Vehicle;
   saved: boolean;
   onToggleSaved: (id: string) => void;
   compact?: boolean;
-  onGalleryCycleComplete?: (vehicleId: string) => void;
 }) {
   const [offset, setOffset] = useState(0);
   const [touchStart, setTouchStart] = useState<number | null>(null);
   const [swiped, setSwiped] = useState(false);
   const [mediaIndex, setMediaIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [slideshowDone, setSlideshowDone] = useState(false);
   const media = useMemo(() => buildCardMedia(vehicle), [vehicle]);
-  const onGalleryCompleteRef = useRef(onGalleryCycleComplete);
-  onGalleryCompleteRef.current = onGalleryCycleComplete;
+  const slideMedia = useMemo(
+    () => media.slice(0, CARD_SLIDESHOW_MAX_IMAGES),
+    [media],
+  );
+  const lastSlideIndex = Math.max(0, slideMedia.length - 1);
 
   useEffect(() => {
     setMediaIndex(0);
+    setSlideshowDone(false);
   }, [vehicle.id]);
 
   useEffect(() => {
-    if (paused) return;
-
-    // Single image/video: still rotate the home shortlist after a beat.
-    if (media.length <= 1) {
-      if (!onGalleryCompleteRef.current) return;
-      const timer = window.setTimeout(() => {
-        onGalleryCompleteRef.current?.(vehicle.id);
-      }, 4200);
-      return () => window.clearTimeout(timer);
-    }
+    if (paused || slideshowDone || slideMedia.length <= 1) return;
 
     const timer = window.setInterval(() => {
       setMediaIndex((current) => {
-        if (current >= media.length - 1) {
-          window.setTimeout(() => onGalleryCompleteRef.current?.(vehicle.id), 0);
-          return 0;
+        if (current >= lastSlideIndex) {
+          setSlideshowDone(true);
+          return current;
         }
         return current + 1;
       });
     }, 2800);
     return () => window.clearInterval(timer);
-  }, [media.length, paused, vehicle.id]);
+  }, [slideMedia.length, paused, vehicle.id, slideshowDone, lastSlideIndex]);
 
   const handleTouchStart = (event: ReactTouchEvent<HTMLElement>) => setTouchStart(event.touches[0].clientX);
   const handleTouchMove = (event: ReactTouchEvent<HTMLElement>) => {
@@ -260,7 +255,7 @@ function VehicleCard({
         : vehicle.featured || vehicle.tags.includes('featured')
           ? 'Selected stock'
           : null;
-  const active = media[Math.min(mediaIndex, media.length - 1)];
+  const active = slideMedia[Math.min(mediaIndex, lastSlideIndex)];
 
   return (
     <article
@@ -275,50 +270,54 @@ function VehicleCard({
     >
       <Link href={`/inventory/${vehicle.id}`} onClick={(event) => { if (swiped) event.preventDefault(); }} data-testid={`link-vehicle-${vehicle.id}`}>
         <div className="vehicle-image">
-          {media.map((item, index) => {
-            const isActive = index === mediaIndex;
-            if (item.kind === 'image') {
+          {!slideMedia.length ? (
+            <img className="active" src="/carwebs-motors-logo.jpeg" alt="" loading="lazy" />
+          ) : (
+            slideMedia.map((item, index) => {
+              const isActive = index === mediaIndex;
+              if (item.kind === 'image') {
+                return (
+                  <img
+                    key={`img-${vehicle.id}-${item.src}-${index}`}
+                    src={item.src}
+                    alt={`${vehicle.make} ${vehicle.model} ${vehicle.variant}`}
+                    loading="lazy"
+                    className={isActive ? 'active' : ''}
+                    data-testid={index === 0 ? `img-vehicle-${vehicle.id}` : undefined}
+                  />
+                );
+              }
+              if (item.direct) {
+                return (
+                  <video
+                    key={`vid-${vehicle.id}-${item.src}-${index}`}
+                    className={isActive ? 'active' : ''}
+                    src={item.src}
+                    poster={item.poster}
+                    muted
+                    playsInline
+                    loop
+                    autoPlay={isActive}
+                    preload="metadata"
+                  />
+                );
+              }
               return (
-                <img
-                  key={`img-${vehicle.id}-${item.src}-${index}`}
-                  src={item.src}
-                  alt={`${vehicle.make} ${vehicle.model} ${vehicle.variant}`}
-                  loading="lazy"
-                  className={isActive ? 'active' : ''}
-                  data-testid={index === 0 ? `img-vehicle-${vehicle.id}` : undefined}
-                />
+                <div
+                  key={`vidthumb-${vehicle.id}-${item.src}-${index}`}
+                  className={`card-video-slide ${isActive ? 'active' : ''}`}
+                >
+                  <img src={item.poster || '/carwebs-motors-logo.jpeg'} alt="" loading="lazy" />
+                  <span className="card-video-play" aria-hidden="true">▶</span>
+                </div>
               );
-            }
-            if (item.direct) {
-              return (
-                <video
-                  key={`vid-${vehicle.id}-${item.src}-${index}`}
-                  className={isActive ? 'active' : ''}
-                  src={item.src}
-                  poster={item.poster}
-                  muted
-                  playsInline
-                  loop
-                  autoPlay={isActive}
-                  preload="metadata"
-                />
-              );
-            }
-            return (
-              <div
-                key={`vidthumb-${vehicle.id}-${item.src}-${index}`}
-                className={`card-video-slide ${isActive ? 'active' : ''}`}
-              >
-                <img src={item.poster || '/carwebs-motors-logo.jpeg'} alt="" loading="lazy" />
-                <span className="card-video-play" aria-hidden="true">▶</span>
-              </div>
-            );
-          })}
+            })
+          )}
           {badge && <div className={`vehicle-badge ${vehicle.status === 'sold' ? 'sold' : ''}`}>{badge}</div>}
           {active?.kind === 'video' && <div className="card-video-badge">Video</div>}
-          {media.length > 1 && (
+          {slideMedia.length > 1 && (
             <div className="card-image-dots" aria-hidden="true">
-              {media.map((item, index) => (
+              {slideMedia.map((item, index) => (
                 <i key={index} className={`${index === mediaIndex ? 'active' : ''} ${item.kind === 'video' ? 'video-dot' : ''}`} />
               ))}
             </div>
@@ -462,25 +461,6 @@ function HomePage({ vehicles, savedIds, onToggleSaved }: { vehicles: Vehicle[]; 
     .map((id) => available.find((v) => v.id === id))
     .filter((v): v is Vehicle => Boolean(v));
 
-  const replaceFeaturedCard = (vehicleId: string) => {
-    setFeaturedIds((current) => {
-      const idx = current.indexOf(vehicleId);
-      if (idx === -1) return current;
-      const unused = available.filter((v) => !current.includes(v.id));
-      if (unused.length) {
-        const next = unused[Math.floor(Math.random() * unused.length)];
-        const nextIds = [...current];
-        nextIds[idx] = next.id;
-        return nextIds;
-      }
-      // Not enough stock to swap in a new car — rotate the shortlist order.
-      if (current.length < 2) return current;
-      const rotated = [...current];
-      rotated.push(rotated.splice(idx, 1)[0]);
-      return rotated;
-    });
-  };
-
   return (
     <>
       <section className="hero">
@@ -515,7 +495,6 @@ function HomePage({ vehicles, savedIds, onToggleSaved }: { vehicles: Vehicle[]; 
               vehicle={vehicle}
               saved={savedIds.includes(vehicle.id)}
               onToggleSaved={onToggleSaved}
-              onGalleryCycleComplete={replaceFeaturedCard}
             />
           ))}
         </div>
