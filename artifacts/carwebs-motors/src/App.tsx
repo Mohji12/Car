@@ -60,8 +60,6 @@ const PHONE_DISPLAY = '+44 7491 919899';
 const PHONE_TEL = '+447491919899';
 const EMAIL = 'info@carwebs.co.uk';
 const ADMIN_TOKEN_KEY = 'carwebs-admin-token';
-/** How many images each car card auto-cycles through, then holds on the last. */
-const CARD_SLIDESHOW_MAX_IMAGES = 3;
 
 const HERO_SLIDE_FILES = [
   'ChatGPT Image Sep 26, 2026, 04_34_35 AM.png',
@@ -208,35 +206,8 @@ function VehicleCard({
   const [offset, setOffset] = useState(0);
   const [touchStart, setTouchStart] = useState<number | null>(null);
   const [swiped, setSwiped] = useState(false);
-  const [mediaIndex, setMediaIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const [slideshowDone, setSlideshowDone] = useState(false);
   const media = useMemo(() => buildCardMedia(vehicle), [vehicle]);
-  const slideMedia = useMemo(
-    () => media.slice(0, CARD_SLIDESHOW_MAX_IMAGES),
-    [media],
-  );
-  const lastSlideIndex = Math.max(0, slideMedia.length - 1);
-
-  useEffect(() => {
-    setMediaIndex(0);
-    setSlideshowDone(false);
-  }, [vehicle.id]);
-
-  useEffect(() => {
-    if (paused || slideshowDone || slideMedia.length <= 1) return;
-
-    const timer = window.setInterval(() => {
-      setMediaIndex((current) => {
-        if (current >= lastSlideIndex) {
-          setSlideshowDone(true);
-          return current;
-        }
-        return current + 1;
-      });
-    }, 2800);
-    return () => window.clearInterval(timer);
-  }, [slideMedia.length, paused, vehicle.id, slideshowDone, lastSlideIndex]);
+  const primary = media[0];
 
   const handleTouchStart = (event: ReactTouchEvent<HTMLElement>) => setTouchStart(event.touches[0].clientX);
   const handleTouchMove = (event: ReactTouchEvent<HTMLElement>) => {
@@ -255,7 +226,6 @@ function VehicleCard({
         : vehicle.featured || vehicle.tags.includes('featured')
           ? 'Selected stock'
           : null;
-  const active = slideMedia[Math.min(mediaIndex, lastSlideIndex)];
 
   return (
     <article
@@ -264,64 +234,39 @@ function VehicleCard({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
       data-testid={`card-vehicle-${vehicle.id}`}
     >
       <Link href={`/inventory/${vehicle.id}`} onClick={(event) => { if (swiped) event.preventDefault(); }} data-testid={`link-vehicle-${vehicle.id}`}>
         <div className="vehicle-image">
-          {!slideMedia.length ? (
+          {!primary ? (
             <img className="active" src="/carwebs-motors-logo.jpeg" alt="" loading="lazy" />
+          ) : primary.kind === 'image' ? (
+            <img
+              className="active"
+              src={primary.src}
+              alt={`${vehicle.make} ${vehicle.model} ${vehicle.variant}`}
+              loading="lazy"
+              data-testid={`img-vehicle-${vehicle.id}`}
+            />
+          ) : primary.direct ? (
+            <video
+              className="active"
+              src={primary.src}
+              poster={primary.poster}
+              muted
+              playsInline
+              loop
+              autoPlay
+              preload="metadata"
+            />
           ) : (
-            slideMedia.map((item, index) => {
-              const isActive = index === mediaIndex;
-              if (item.kind === 'image') {
-                return (
-                  <img
-                    key={`img-${vehicle.id}-${item.src}-${index}`}
-                    src={item.src}
-                    alt={`${vehicle.make} ${vehicle.model} ${vehicle.variant}`}
-                    loading="lazy"
-                    className={isActive ? 'active' : ''}
-                    data-testid={index === 0 ? `img-vehicle-${vehicle.id}` : undefined}
-                  />
-                );
-              }
-              if (item.direct) {
-                return (
-                  <video
-                    key={`vid-${vehicle.id}-${item.src}-${index}`}
-                    className={isActive ? 'active' : ''}
-                    src={item.src}
-                    poster={item.poster}
-                    muted
-                    playsInline
-                    loop
-                    autoPlay={isActive}
-                    preload="metadata"
-                  />
-                );
-              }
-              return (
-                <div
-                  key={`vidthumb-${vehicle.id}-${item.src}-${index}`}
-                  className={`card-video-slide ${isActive ? 'active' : ''}`}
-                >
-                  <img src={item.poster || '/carwebs-motors-logo.jpeg'} alt="" loading="lazy" />
-                  <span className="card-video-play" aria-hidden="true">▶</span>
-                </div>
-              );
-            })
-          )}
-          {badge && <div className={`vehicle-badge ${vehicle.status === 'sold' ? 'sold' : ''}`}>{badge}</div>}
-          {active?.kind === 'video' && <div className="card-video-badge">Video</div>}
-          {slideMedia.length > 1 && (
-            <div className="card-image-dots" aria-hidden="true">
-              {slideMedia.map((item, index) => (
-                <i key={index} className={`${index === mediaIndex ? 'active' : ''} ${item.kind === 'video' ? 'video-dot' : ''}`} />
-              ))}
+            <div className="card-video-slide active">
+              <img src={primary.poster || '/carwebs-motors-logo.jpeg'} alt="" loading="lazy" />
+              <span className="card-video-play" aria-hidden="true">▶</span>
             </div>
           )}
+          {badge && <div className={`vehicle-badge ${vehicle.status === 'sold' ? 'sold' : ''}`}>{badge}</div>}
+          {primary?.kind === 'video' && <div className="card-video-badge">Video</div>}
           <button className={`save-button ${saved ? 'saved' : ''}`} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onToggleSaved(vehicle.id); }} aria-label={saved ? `Remove ${vehicle.make} ${vehicle.model} from saved` : `Save ${vehicle.make} ${vehicle.model}`} data-testid={`button-save-${vehicle.id}`}><Heart size={17} fill={saved ? 'currentColor' : 'none'} /></button>
         </div>
         <div className="vehicle-body">
