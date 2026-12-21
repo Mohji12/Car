@@ -7,8 +7,9 @@ FRONTEND="$REPO_ROOT/artifacts/carwebs-motors"
 NGINX_ROOT="${NGINX_ROOT:-/var/www/carwebs/dist/public}"
 
 cd "$FRONTEND"
-# Do not set VITE_API_BASE_URL in production — build uses same-origin /api.
-rm -f .env.production .env
+# Optional override: echo 'VITE_API_BASE_URL=https://new.carwebs.co.uk' > .env
+# Default build picks API host at runtime (carwebs.co.uk → new.carwebs.co.uk, new subdomain → same-origin).
+rm -f .env.production
 
 if command -v pnpm >/dev/null 2>&1; then
   pnpm install
